@@ -95,6 +95,8 @@ struct ServeOptions {
     std::size_t max_request_bytes          = kDefaultMaxRequestBytes;
     std::size_t response_store_max_records = kDefaultResponseStoreRecords;
     std::size_t response_store_max_bytes   = kDefaultResponseStoreBytes;
+    // Requests naming this model apply launch.engine.residual_projection.
+    std::optional<std::string> residual_projection_model_id;
 };
 
 [[nodiscard]] CliOptions parse_cli_options(int argc, char** argv);

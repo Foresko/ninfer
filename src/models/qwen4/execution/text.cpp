@@ -7,6 +7,7 @@
 #include "core/nvtx.h"
 #include "ninfer/ops/embedding.h"
 #include "ninfer/ops/indexing.h"
+#include "ninfer/ops/residual_projection.h"
 
 namespace ninfer::models::qwen4::execution {
 
@@ -73,6 +74,17 @@ Tensor TextRun::reduce_output() {
     }
     if (execution_.parallel) execution_.parallel->sum(roots_.output, cuda_);
     return roots_.output;
+}
+
+void TextRun::project_residual(std::uint32_t i, Tensor& output) {
+    if (!execution_.projection || !batch_.projection_rows.data) return;
+    const auto* layer = execution_.projection->layer(i);
+    if (!layer) return;
+    // Columns map to rows only on the full, unpartitioned activation frame.
+    if (partitioned_) throw std::logic_error("residual projection requires one rank");
+    ops::residual_projection(output, layer->basis, layer->strength,
+                             {batch_.projection_rows, batch_.projection_token_rows, batch_.tokens},
+                             cuda_);
 }
 
 void TextRun::stem(std::optional<models::vision::EmbeddingView> visual) {
@@ -165,7 +177,9 @@ void TextRun::mixer(std::uint32_t i, const QsaSubmit& submit) {
     }
     if (i == 0 && execution_.first_collective_ready)
         execution_.first_collective_ready->wait(cuda_.stream());
-    combine_mix(reduce_output(), roots_.attention_injection, p.ffn_hc, roots_.ffn_injection);
+    auto attention = reduce_output();
+    project_residual(i, attention);
+    combine_mix(attention, roots_.attention_injection, p.ffn_hc, roots_.ffn_injection);
 }
 
 void TextRun::resident_ffn(std::uint32_t i) {
@@ -182,7 +196,8 @@ void TextRun::gpu_moe(const moe::GpuCall& call) {
 }
 
 void TextRun::combine(std::uint32_t i) {
-    const auto output  = reduce_output();
+    auto output = reduce_output();
+    project_residual(i, output);
     const auto& config = parameters_.profile->config.text;
     if (config.ple && i + 1 == config.ple->layer) {
         ops::hc_combine(roots_.residual, output, roots_.ffn_injection, roots_.residual, cuda_);

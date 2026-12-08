@@ -190,6 +190,19 @@ std::string make_models_list(const std::string& model_id, std::int64_t created,
     return payload.dump();
 }
 
+std::string make_models_list(const std::vector<std::string>& model_ids, std::int64_t created,
+                             std::uint32_t max_model_len) {
+    Json data = Json::array();
+    for (const auto& id : model_ids)
+        data.push_back(Json{{"id", id},
+                            {"object", "model"},
+                            {"created", created},
+                            {"owned_by", "ninfer"},
+                            {"max_model_len", max_model_len}});
+    const Json payload = {{"object", "list"}, {"data", std::move(data)}};
+    return payload.dump();
+}
+
 std::string make_model_object(const std::string& model_id, std::int64_t created,
                               std::uint32_t max_model_len) {
     // vLLM/llama.cpp-compatible discovery metadata for the configured per-request context limit.

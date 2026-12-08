@@ -312,6 +312,12 @@ StartupConfigurationView view(const LaunchOptions& launch, EntryPoint entry, con
             if (cli->constraint.kind != ConstraintKind::Choice) continue;
             value = cli->constraint.choices;
             break;
+        case Field::ResidualProjection:
+            value = e.residual_projection.string();
+            break;
+        case Field::ResidualProjectionModelId:
+            value = server->residual_projection_model_id.value_or("");
+            break;
         case Field::Count:
             continue;
         }

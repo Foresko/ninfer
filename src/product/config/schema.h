@@ -72,6 +72,8 @@ enum class Field {
     JsonSchemaFile,
     Regex,
     Choices,
+    ResidualProjection,
+    ResidualProjectionModelId,
     Count,
 };
 

@@ -5,6 +5,7 @@ void add_gelu_cases(ninfer::test::OpSuite&);
 void add_logit_softcap_cases(ninfer::test::OpSuite&);
 void add_silu_mul_cases(ninfer::test::OpSuite&);
 void add_residual_add_cases(ninfer::test::OpSuite&);
+void add_residual_projection_cases(ninfer::test::OpSuite&);
 void add_sum_contributions_cases(ninfer::test::OpSuite&);
 void add_sigmoid_mul_cases(ninfer::test::OpSuite&);
 void add_scalar_cases(ninfer::test::OpSuite&);
@@ -17,6 +18,7 @@ int main(int argc, char** argv) {
     add_logit_softcap_cases(suite);
     add_silu_mul_cases(suite);
     add_residual_add_cases(suite);
+    add_residual_projection_cases(suite);
     add_sum_contributions_cases(suite);
     add_sigmoid_mul_cases(suite);
     add_scalar_cases(suite);

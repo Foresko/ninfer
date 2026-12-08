@@ -7,6 +7,7 @@ target_sources(ninfer_model_execution PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/execution/ple.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/execution/ffn.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/execution/text.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/execution/residual_projection.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/execution/mtp.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/execution/dflash.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/state/state_image.cpp"

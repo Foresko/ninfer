@@ -86,7 +86,12 @@ ConstructedModel construct_model(EngineOptions& options) {
     StartupPhaseScope inspect(options.startup_observer, StartupPhase::ArtifactInspect);
     artifact::Reader reader(options.artifact_path);
     inspect.complete();
-    switch (models::resolve_architecture(reader.directory())) {
+    const auto architecture = models::resolve_architecture(reader.directory());
+    if (!options.residual_projection.empty() &&
+        (architecture != models::Architecture::Qwen4 ||
+         (options.deployment && options.deployment->ranks.size() > 1)))
+        throw std::invalid_argument("residual projection supports only single-rank Qwen4");
+    switch (architecture) {
     case models::Architecture::Glm5Next: {
 #if NINFER_ENABLE_DISTRIBUTED
         if (options.deployment && options.deployment->ranks.size() > 1) {

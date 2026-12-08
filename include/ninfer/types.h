@@ -192,6 +192,9 @@ struct EngineOptions {
     ContextCacheOptions context_cache;
     ContextCostOptions context_cost;
     StartupObserver startup_observer;
+    // Optional residual projection file (Qwen4 only). Requests select it with
+    // ExecutionOptions::residual_projection = 1; empty disables the feature.
+    std::filesystem::path residual_projection;
 };
 
 // Immutable model-owned values used when a request does not override a sampling field. Seed is
@@ -263,6 +266,8 @@ struct ExecutionOptions {
     std::uint32_t requested_output_tokens = 0;
     bool allow_prefix_reuse               = true;
     ThinkingControlOptions thinking;
+    // 0 runs the stock model; 1 applies EngineOptions::residual_projection.
+    std::uint32_t residual_projection = 0;
 };
 
 struct OutputOptions {

@@ -43,6 +43,10 @@ void HttpServer::handle_messages(const httplib::Request& req, httplib::Response&
         RequestLimits limits;
         limits.default_max_tokens = options_.launch.generation.max_tokens;
         request                   = parse_anthropic_messages_request(parse_json_body(req), limits);
+        // Messages accept any model name; only the projection ID selects the projection.
+        if (options_.residual_projection_model_id &&
+            request.model == *options_.residual_projection_model_id)
+            request.generation.residual_projection = 1;
     } catch (const ApiException& exception) {
         write_anthropic_error(res, exception.error(), request_id);
         return;

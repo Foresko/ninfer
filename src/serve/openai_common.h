@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ninfer::serve {
 
@@ -29,6 +30,8 @@ struct OpenAIPromptCachePolicy {
 void apply_openai_prompt_cache_policy(GenerationRequest& request, OpenAIPromptCachePolicy policy);
 
 std::string make_models_list(const std::string& model_id, std::int64_t created,
+                             std::uint32_t max_model_len);
+std::string make_models_list(const std::vector<std::string>& model_ids, std::int64_t created,
                              std::uint32_t max_model_len);
 std::string make_model_object(const std::string& model_id, std::int64_t created,
                               std::uint32_t max_model_len);
