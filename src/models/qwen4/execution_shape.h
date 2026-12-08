@@ -17,6 +17,13 @@ struct ExecutionShape {
     SpeculativeBackend speculative = SpeculativeBackend::None;
     bool narrow_dflash_targets     = false;
 
+    // Residual projection file; empty disables it (requests may select only index 0).
+    std::filesystem::path residual_projection;
+
+    [[nodiscard]] std::uint32_t residual_projections() const noexcept {
+        return residual_projection.empty() ? 0U : 1U;
+    }
+
     bool operator==(const ExecutionShape&) const = default;
 };
 

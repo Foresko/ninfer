@@ -19,6 +19,9 @@ struct BatchView {
     std::uint32_t max_visible_tokens;
     Tensor live_rows;
     std::uint32_t active_tokens = 0;
+    // Residual projection selection (empty when the Engine has none). Flags are I32 per batch
+    // row or packed segment; token_rows maps packed columns to segments.
+    Tensor projection_rows, projection_token_rows;
 };
 
 struct SequenceState {

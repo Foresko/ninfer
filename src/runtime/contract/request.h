@@ -24,6 +24,7 @@ struct ResolvedExecutionOptions {
     std::uint32_t requested_output_tokens = 0;
     bool allow_prefix_reuse               = true;
     ThinkingControlOptions thinking;
+    std::uint32_t residual_projection = 0;
 };
 
 struct ResolvedRequestOptions {

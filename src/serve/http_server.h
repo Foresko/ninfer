@@ -49,6 +49,11 @@ public:
     [[nodiscard]] const std::string& public_model_id() const noexcept { return public_model_id_; }
 
 private:
+    // The public model ID runs the stock model; the configured residual projection ID selects
+    // projection 1. Any other ID is model_not_found.
+    [[nodiscard]] std::uint32_t resolve_model(std::string_view requested) const;
+    [[nodiscard]] std::vector<std::string> served_model_ids() const;
+
     class RequestLifecycle {
     public:
         RequestLifecycle(HttpServer& owner, RequestLogContext context);

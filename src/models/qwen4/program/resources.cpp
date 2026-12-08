@@ -186,7 +186,9 @@ execution::BatchView Resources::main_batch(std::int32_t tokens, std::int32_t bat
                                            std::uint32_t visible, bool sequence) {
     const auto& layout = sequence ? buffers_.batch : buffers_.decode;
     const auto& ids    = !sequence && tokens > 1 ? buffers_.speculative->verify_ids : layout.ids;
-    return bind_batch(*this, layout, layout.main_tables, ids, tokens, batch, visible);
+    auto view          = bind_batch(*this, layout, layout.main_tables, ids, tokens, batch, visible);
+    if (layout.projection_rows) view.projection_rows = tensor(*layout.projection_rows).slice(0, 0, batch);
+    return view;
 }
 
 execution::BatchView Resources::mtp_batch(const MtpBatchLayout& layout, std::int32_t tokens,

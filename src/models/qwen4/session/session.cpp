@@ -243,6 +243,7 @@ WorkRow SessionImpl::work_row(const Sequence& s, std::uint32_t tokens) const {
     row.ple_raw_tail      = m.ple_raw_tail;
     row.retain_sample     = s.request->summary.publish_continuation;
     row.sampling          = s.request->sampling;
+    row.residual_projection = s.request->residual_projection;
     row.sampling_position = m.main_frontier;
     const auto start      = m.main_frontier;
     if (start > s.ledger.size() || tokens > s.ledger.size() - start)

@@ -51,6 +51,8 @@ struct WorkRow {
     bool sample                     = false;
     // An exact prefix hit can sample this frontier without another forward.
     bool retain_sample = false;
+    // 0 = stock model; otherwise the Engine's residual projection applies to this row.
+    std::uint32_t residual_projection = 0;
 };
 
 struct PlePrefetch {

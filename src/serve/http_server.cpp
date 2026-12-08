@@ -7,6 +7,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <vector>
+
 #include <chrono>
 #include <exception>
 #include <mutex>
@@ -487,15 +490,31 @@ void HttpServer::register_routes() {
     });
 }
 
+std::uint32_t HttpServer::resolve_model(std::string_view requested) const {
+    if (options_.residual_projection_model_id &&
+        requested == *options_.residual_projection_model_id)
+        return 1;
+    validate_openai_model(requested, public_model_id_);
+    return 0;
+}
+
+std::vector<std::string> HttpServer::served_model_ids() const {
+    std::vector<std::string> ids{public_model_id_};
+    if (options_.residual_projection_model_id)
+        ids.push_back(*options_.residual_projection_model_id);
+    return ids;
+}
+
 void HttpServer::handle_models(const httplib::Request&, httplib::Response& res) const {
     res.set_content(
-        make_models_list(public_model_id_, unix_time_now(), options_.launch.engine.max_context),
+        make_models_list(served_model_ids(), unix_time_now(), options_.launch.engine.max_context),
         "application/json");
 }
 
 void HttpServer::handle_model(const httplib::Request& req, httplib::Response& res) const {
     const std::string id = req.matches.size() > 1 ? req.matches[1].str() : std::string();
-    if (id != public_model_id_) {
+    const auto ids       = served_model_ids();
+    if (std::find(ids.begin(), ids.end(), id) == ids.end()) {
         ApiError error;
         error.status  = 404;
         error.type    = "invalid_request_error";
@@ -504,9 +523,8 @@ void HttpServer::handle_model(const httplib::Request& req, httplib::Response& re
         write_openai_error(res, error);
         return;
     }
-    res.set_content(
-        make_model_object(public_model_id_, unix_time_now(), options_.launch.engine.max_context),
-        "application/json");
+    res.set_content(make_model_object(id, unix_time_now(), options_.launch.engine.max_context),
+                    "application/json");
 }
 
 bool HttpServer::bind() { return server_.bind_to_port(options_.host, options_.port); }
@@ -520,6 +538,9 @@ void HttpServer::attach(GenerationService& service) {
         throw std::logic_error("loaded artifact model name must not be empty");
     }
     public_model_id_ = options_.model_id_override.value_or(load.model_name);
+    if (options_.residual_projection_model_id &&
+        *options_.residual_projection_model_id == public_model_id_)
+        throw std::invalid_argument("residual projection model ID must differ from the model ID");
     service_         = &service;
     observations_.attach(service.snapshot());
     metrics_.configure(public_model_id_, service.engine_options(), service.startup_report(),

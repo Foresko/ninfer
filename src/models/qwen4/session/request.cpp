@@ -75,8 +75,12 @@ RequestBasePlan Session::plan_request(qwen::PreparedPrompt&& prompt,
                           : FinishReason::ContextCapacity,
                       plan->reuse};
     plan->sampling = options.sampling;
-    plan->domain   = (static_cast<std::uint32_t>(p.shape.kv_storage) << 16U) |
-                     (static_cast<std::uint32_t>(p.shape.linear_state_dtype) << 24U);
+    if (options.residual_projection > p.shape.residual_projections())
+        throw std::invalid_argument("residual projection is not configured for this Engine");
+    plan->residual_projection = options.residual_projection;
+    plan->domain              = (static_cast<std::uint32_t>(p.shape.kv_storage) << 16U) |
+                   (static_cast<std::uint32_t>(p.shape.linear_state_dtype) << 24U) |
+                   options.residual_projection;
     for (const auto& item : input.vision_items) plan->media.push_back({&item});
     plan->query = context::PrefixQuery(p.prefixes, plan->domain, plan->identity_view());
     if (plan->reuse) {

@@ -5,6 +5,7 @@
 #include "models/qwen4/execution/batch.h"
 #include "models/qwen4/execution/workspace.h"
 #include "models/qwen4/execution/parameters.h"
+#include "models/qwen4/execution/residual_projection.h"
 #include "models/qwen4/state/state_image.h"
 #include "models/qwen4/state/kv_cache.h"
 #include "models/common/moe/schedule.h"
@@ -23,6 +24,7 @@ struct TextExecution {
     const CudaCompletionEvent* first_collective_ready = nullptr;
     Tensor conditioning;
     Tensor features;
+    const ResidualProjection* projection = nullptr;
 };
 
 // Activations stay live across the Host PLE handoff. All borrowed views follow the Program's
@@ -52,6 +54,8 @@ private:
     void combine_mix(const Tensor& output, const Tensor& previous_injection,
                      const HcParameters& next, Tensor& next_injection);
     [[nodiscard]] Tensor reduce_output();
+    // Applies the Engine's residual projection, if any, to one sublayer output of `layer`.
+    void project_residual(std::uint32_t layer, Tensor& output);
     const Parameters& parameters_;
     TextExecution execution_;
     BatchView batch_;

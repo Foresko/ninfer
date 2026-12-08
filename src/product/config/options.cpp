@@ -563,6 +563,12 @@ ParsedOptions parse(int argc, char** argv, EntryPoint entry,
         case Field::Choices:
             parsed.cli.constraint.choices = std::get<std::vector<std::string>>(value);
             break;
+        case Field::ResidualProjection:
+            engine.residual_projection = path();
+            break;
+        case Field::ResidualProjectionModelId:
+            if (!string().empty()) parsed.serve.residual_projection_model_id = string();
+            break;
         case Field::Count:
             break;
         }
@@ -572,6 +578,10 @@ ParsedOptions parse(int argc, char** argv, EntryPoint entry,
         field_error(field_spec(field), setting ? setting->source : ConfigSource{},
                     command.config_path, message);
     };
+    if (engine.residual_projection.empty() != !parsed.serve.residual_projection_model_id)
+        fail(engine.residual_projection.empty() ? Field::ResidualProjectionModelId
+                                                : Field::ResidualProjection,
+             "--residual-projection and --residual-projection-model-id go together");
     if (engine.artifact_path.empty())
         throw std::invalid_argument("model.path or a model artifact argument is required");
     if (applies_to(field_spec(Field::SpecBackend), entry)) {

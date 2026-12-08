@@ -211,6 +211,8 @@ public:
     std::optional<ContextFrame> context;
     std::deque<runtime::ExecutionEvent<ExecutionTypes>> events;
     bool drained = false;
+    // Loaded from ExecutionShape::residual_projection; consumed by every Main TextRun.
+    std::optional<execution::ResidualProjection> projection;
 };
 
 [[nodiscard]] ops::SamplingConfig sampling_config(const ResolvedSamplingParameters&);

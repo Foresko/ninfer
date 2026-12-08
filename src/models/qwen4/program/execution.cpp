@@ -60,12 +60,17 @@ void RankProgramImpl::prepare_main_inputs(std::span<const WorkRow> rows, std::ui
         std::fill_n(host(io.rope_positions) + 3 * tokens * b, 3 * tokens, 0);
         host(io.main_tables)[b] = -1;
         host(io.count_slots)[b] = -1;
+        if (io.projection_rows) host(*io.projection_rows)[b] = 0;
     }
     frame.visible               = 1;
     std::uint32_t active_tokens = 0;
     for (std::size_t b = 0; b < rows.size(); ++b) {
         host(io.live_rows)[b]     = 1;
         const auto& row           = rows[b];
+        if (io.projection_rows)
+            host(*io.projection_rows)[b] = static_cast<std::int32_t>(row.residual_projection);
+        else if (row.residual_projection)
+            throw std::logic_error("residual projection row without projection buffers");
         const auto valid          = frame.verify ? frame.verify->extents[b] + 1 : row.ids.size();
         host(io.valid_columns)[b] = valid;
         active_tokens += valid;
@@ -163,6 +168,10 @@ execution::BatchView RankProgramImpl::prepare_packed_inputs(const PackedInputLay
         sources[s]        = row.states.at(rank).source;
         destinations[s]   = row.states.at(rank).destination;
         table_rows[s]     = history ? row.mtp_table.index : row.main_table.index;
+        if (io.projection_segments)
+            i32(*io.projection_segments)[s] = static_cast<std::int32_t>(row.residual_projection);
+        else if (row.residual_projection && !history)
+            throw std::logic_error("residual projection segment without projection buffers");
         if (io.raw_tail) {
             std::copy(row.ple_raw_tail->begin(), row.ple_raw_tail->end(),
                       i32(*io.raw_tail).begin() + 2 * s);
@@ -205,7 +214,13 @@ execution::BatchView RankProgramImpl::prepare_packed_inputs(const PackedInputLay
             .record_offsets      = ragged.cu_seqlens.slice(0, 0, 1),
             .max_visible_tokens  = visible,
             .live_rows           = {},
-            .active_tokens       = static_cast<std::uint32_t>(tokens)};
+            .active_tokens       = static_cast<std::uint32_t>(tokens),
+            .projection_rows     = io.projection_segments
+                                       ? device_tensor(*io.projection_segments)
+                                             .slice(0, 0, static_cast<std::int32_t>(members.size()))
+                                       : Tensor{},
+            .projection_token_rows =
+                io.projection_segments ? device_tensor(io.token_to_seq) : Tensor{}};
 }
 
 void RankProgramImpl::prepare_packed_prefill() {
@@ -380,7 +395,8 @@ void RankProgramImpl::prepare_main() {
                                              parallel ? &*parallel : nullptr,
                                              parallel ? ple_driver.collective_ready() : nullptr,
                                              f.conditioning,
-                                             f.features};
+                                             f.features,
+                                             projection ? &*projection : nullptr};
     execution::StateUpdate update = execution::StepUpdate{};
     if (f.verify)
         update.emplace<execution::VerifyRecords>(resources.replay(t).records);

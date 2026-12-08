@@ -126,7 +126,8 @@ execution::TextRun main_run(RankProgramImpl& p, execution::BatchView batch, Cuda
                                              p.parallel ? &*p.parallel : nullptr,
                                              p.parallel ? p.ple_driver.collective_ready() : nullptr,
                                              main_outputs(p, batch).conditioning,
-                                             p.draft_features(batch)};
+                                             p.draft_features(batch),
+                                             p.projection ? &*p.projection : nullptr};
     execution::StateUpdate update = execution::StepUpdate{};
     if (batch.tokens > 1) update.emplace<execution::VerifyRecords>(r.replay(batch.tokens).records);
     return execution::TextRun(p.parameters, execution, batch, update, cuda);

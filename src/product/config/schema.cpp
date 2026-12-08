@@ -144,6 +144,11 @@ constexpr FieldSpec kFields[] = {
      "Regex output constraint; empty is a valid regex.", Scope::Cli},
     {Field::Choices, "cli.constraint.choices", "--choice", "", "TEXT",
      "Literal output choice; repeat to append, empty entries allowed.", Scope::Cli},
+    {Field::ResidualProjection, "model.residual_projection", "--residual-projection", "", "FILE",
+     "Residual projection (Qwen4) served under --residual-projection-model-id.", Scope::Serve},
+    {Field::ResidualProjectionModelId, "server.residual_projection_model_id",
+     "--residual-projection-model-id", "", "ID",
+     "Public model ID whose requests apply --residual-projection.", Scope::Serve},
 };
 static_assert(std::size(kFields) == static_cast<std::size_t>(Field::Count));
 
@@ -420,6 +425,8 @@ FieldValue parse_field_value(Field field, const RawValue& value, bool command_li
     case Field::ModelId:
     case Field::RequestJsonl:
     case Field::Regex:
+    case Field::ResidualProjection:
+    case Field::ResidualProjectionModelId:
         return text(value);
     case Field::StopIds: {
         std::vector<std::uint32_t> result;

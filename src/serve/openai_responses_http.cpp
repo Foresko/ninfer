@@ -246,9 +246,10 @@ void HttpServer::handle_responses(const httplib::Request& req, httplib::Response
         RequestLimits limits;
         limits.default_max_tokens = options_.launch.generation.max_tokens;
         request = parse_openai_responses_create_request(parse_json_body(req), limits);
-        validate_openai_model(request.prompt.model, public_model_id_);
+        const auto projection = resolve_model(request.prompt.model);
         resolved = resolve_openai_responses_prompt(request.prompt, openai_responses_store_, id,
                                                    request.store);
+        resolved.generation.residual_projection = projection;
     } catch (const ApiException& exception) {
         write_openai_error(res, responses_error(exception.error()));
         return;
@@ -545,7 +546,7 @@ void HttpServer::handle_response_input_tokens(const httplib::Request& req, httpl
         limits.default_max_tokens = options_.launch.generation.max_tokens;
         OpenAIResponsesPromptRequest request =
             parse_openai_responses_input_tokens_request(parse_json_body(req), limits);
-        validate_openai_model(request.model, public_model_id_);
+        (void)resolve_model(request.model);
         OpenAIResponsesResolvedPrompt resolved =
             resolve_openai_responses_prompt(request, openai_responses_store_, std::nullopt, false);
         const int tokens = service_->count_prompt_tokens(

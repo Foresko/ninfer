@@ -33,6 +33,13 @@ RankProgramImpl::RankProgramImpl(const execution::Parameters& p, ExecutionPlan p
     if (binding.group) parallel.emplace(binding);
     if (parameters.profile->local.size != (parallel ? parallel->size() : 1))
         throw std::logic_error("Qwen4 Program communication differs from its weight partition");
+    if (!shape.residual_projection.empty()) {
+        if (parallel) throw std::invalid_argument("residual projection requires one rank");
+        const auto& text = parameters.profile->config.text;
+        projection.emplace(execution::load_residual_projection(
+            shape.residual_projection, static_cast<std::uint32_t>(text.hidden),
+            static_cast<std::uint32_t>(text.layers.size()), cuda.device()));
+    }
 }
 
 RankProgramImpl::~RankProgramImpl() {

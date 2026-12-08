@@ -306,6 +306,7 @@ ninfer::RequestOptions to_request_options(const GenerationRequest& request,
     options.tool_choice                       = request.tool_choice;
     options.execution.requested_output_tokens = static_cast<std::uint32_t>(request.max_tokens);
     options.execution.allow_prefix_reuse      = allow_prefix_reuse;
+    options.execution.residual_projection     = request.residual_projection;
     options.execution.thinking.budget         = request.thinking_budget
                                                     ? request.thinking_budget
                                                     : server.launch.generation.thinking_budget;

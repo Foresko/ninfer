@@ -25,7 +25,8 @@ private:
     LayoutBuilder builder_;
 };
 
-PackedInputLayout packed_input_layout(std::size_t begin, int tokens, int segments, bool ple) {
+PackedInputLayout packed_input_layout(std::size_t begin, int tokens, int segments, bool ple,
+                                      bool projection) {
     ControlLayout controls(begin);
     PackedInputLayout out;
     out.ids                 = controls.plane(DType::I32, {tokens});
@@ -41,6 +42,7 @@ PackedInputLayout packed_input_layout(std::size_t begin, int tokens, int segment
         out.raw_tail         = controls.plane(DType::I32, {2, segments});
         out.raw_tail_offsets = controls.plane(DType::I64, {segments});
     }
+    if (projection) out.projection_segments = controls.plane(DType::I32, {segments});
     out.ingress = {begin, controls.end() - begin, alignof(void*)};
     return out;
 }
@@ -60,6 +62,8 @@ BufferLayout plan_buffers(LayoutBuilder& b, const Config& c, const EngineOptions
     const auto tensor    = [&](DType dtype, std::initializer_list<std::int32_t> shape,
                             const char* label) { return b.add_tensor(dtype, shape, 256, label); };
     const auto rows      = [&] { return tensor(DType::I32, {batch}, "batch metadata"); };
+    const bool projection =
+        !o.residual_projection.empty() && o.purpose == EnginePurpose::Generation;
     BufferLayout out;
     out.anchors                   = rows();
     const auto decode_positions   = tensor(DType::I32, {width * batch}, "decode ordinals");
@@ -71,6 +75,7 @@ BufferLayout plan_buffers(LayoutBuilder& b, const Config& c, const EngineOptions
     out.batch.main_tables         = rows();
     out.batch.base_positions      = rows();
     out.batch.record_offsets      = rows();
+    if (projection) out.batch.projection_rows = rows();
     if (device_ple) out.batch.raw_tail = tensor(DType::I32, {2, batch}, "PLE input token tail");
     if (device_ple)
         out.batch.raw_tail_offsets = tensor(DType::I64, {batch}, "PLE token-tail offsets");
@@ -179,15 +184,15 @@ BufferLayout plan_buffers(LayoutBuilder& b, const Config& c, const EngineOptions
         }
     }
     if (!scoring) {
-        const auto packed = [&](bool ple) {
-            const auto capacity   = packed_input_layout(0, dimension(chunk), batch, ple);
-            const auto region     = b.add(capacity.ingress.bytes, capacity.ingress.alignment,
-                                          "packed prefill metadata");
+        const auto packed = [&](bool ple, bool project) {
+            const auto capacity = packed_input_layout(0, dimension(chunk), batch, ple, project);
+            const auto region   = b.add(capacity.ingress.bytes, capacity.ingress.alignment,
+                                        "packed prefill metadata");
             out.host_region.bytes = region.offset + region.bytes - out.host_region.offset;
-            return packed_input_layout(region.offset, dimension(chunk), batch, ple);
+            return packed_input_layout(region.offset, dimension(chunk), batch, ple, project);
         };
-        out.packed_main = packed(device_ple);
-        if (c.mtp) out.packed_history = packed(false);
+        out.packed_main = packed(device_ple, projection);
+        if (c.mtp) out.packed_history = packed(false, false);
         out.prefill_sampled_hidden = tensor(DType::BF16, {hidden, batch}, "prefill sampled hidden");
         if (c.mtp)
             out.prefill_aligned =
@@ -323,7 +328,8 @@ PackedInputLayout packed_input_view(const PackedInputLayout& backing, std::int32
         segments > backing.seq_lengths.shape[0])
         throw std::invalid_argument("Qwen4 packed metadata exceeds frame capacity");
     return packed_input_layout(backing.ingress.offset, tokens, segments,
-                               backing.raw_tail.has_value());
+                               backing.raw_tail.has_value(),
+                               backing.projection_segments.has_value());
 }
 
 void select_buffer_rows(BufferLayout& out, const BufferLayout& backing, std::uint32_t rows) {
@@ -346,6 +352,7 @@ void select_buffer_rows(BufferLayout& out, const BufferLayout& backing, std::uin
     out.batch.main_tables         = row();
     out.batch.base_positions      = row();
     out.batch.record_offsets      = row();
+    if (backing.batch.projection_rows) out.batch.projection_rows = row();
     if (backing.batch.raw_tail) out.batch.raw_tail = plane(DType::I32, {2, n});
     if (backing.batch.raw_tail_offsets) out.batch.raw_tail_offsets = plane(DType::I64, {n});
     out.batch.count_slots        = row();
