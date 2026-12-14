@@ -146,7 +146,8 @@ QsaRun TextRun::local_qsa(std::uint32_t i) {
     return QsaRun(roots_.input, parameters_.profile->local.qsa, std::get<QsaParameters>(p.mixer),
                   batch_, execution_.states.main_tail(state.state_index, batch_.source_offsets),
                   after, execution_.cache.layer(state.state_index), records, roots_.output, arena,
-                  cuda_, std::get_if<PackedPrefillState>(&update_));
+                  cuda_, std::get_if<PackedPrefillState>(&update_),
+                  execution_.lora_active ? execution_.lora : nullptr, i);
 }
 
 void TextRun::mixer(std::uint32_t i, const QsaSubmit& submit) {
@@ -171,7 +172,7 @@ void TextRun::mixer(std::uint32_t i, const QsaSubmit& submit) {
     if (const auto* g = std::get_if<GdnParameters>(&p.mixer)) {
         gdn(roots_.input, parameters_.profile->local.gdn, *g, batch_, execution_.states.gdn(),
             state.state_index, update_, config.norm_epsilon, roots_.output, execution_.workspace,
-            cuda_);
+            cuda_, execution_.lora_active ? execution_.lora : nullptr, i);
     } else {
         local_qsa(i).execute(submit);
     }
@@ -186,7 +187,8 @@ void TextRun::resident_ffn(std::uint32_t i) {
     const auto valid =
         std::holds_alternative<PackedPrefillState>(update_) ? Tensor{} : batch_.valid_columns;
     feed_forward(roots_.input, parameters_.text.layers[i], roots_.output, {valid, batch_.tokens},
-                 execution_.workspace, cuda_);
+                 execution_.workspace, cuda_, execution_.lora_active ? execution_.lora : nullptr,
+                 execution_.lora_active ? lora_row_selection(batch_) : ops::LoraRowSelection{}, i);
 }
 
 void TextRun::gpu_moe(const moe::GpuCall& call) {

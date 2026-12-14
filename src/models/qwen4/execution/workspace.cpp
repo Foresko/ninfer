@@ -8,6 +8,7 @@
 #include "ninfer/ops/gated_rmsnorm_linear.h"
 #include "ninfer/ops/linear.h"
 #include "ninfer/ops/linear_split.h"
+#include "ninfer/ops/lora.h"
 #include "ninfer/ops/ple.h"
 #include "ninfer/ops/qsa.h"
 #include "ninfer/ops/sampling.h"
@@ -68,6 +69,11 @@ std::size_t body(const ModelProfile& p, const EngineOptions& options, int first,
     const auto layer = [&](const BlockProfile& layer, bool local, bool standalone_attention_mix) {
         const int lo = local ? local_minimum : minimum;
         const int hi = local ? partition.count : columns;
+        const bool has_lora =
+            !mtp && !options.lora_adapters.empty() && options.purpose == EnginePurpose::Generation;
+        const std::int32_t lora_max_rank = has_lora ? ops::kMaxLoraRank : 0;
+        const std::size_t lora_scratch =
+            has_lora ? ops::lora_workspace_capacity_bytes(lora_max_rank, minimum, columns) : 0;
         scratch(standalone_attention_mix
                     ? ops::hc_mix_workspace_capacity_bytes(layer.attention_hc, lo, hi)
                     : ops::hc_combine_norm_mix_workspace_capacity_bytes(layer.attention_hc, lo,
@@ -75,12 +81,13 @@ std::size_t body(const ModelProfile& p, const EngineOptions& options, int first,
         {
             auto scope = a.scope();
             if (const auto* g = std::get_if<GdnProfile>(&layer.mixer)) {
-                (void)workspace::gdn(a, p.local.gdn, columns, prefill);
+                (void)workspace::gdn(a, p.local.gdn, columns, prefill || has_lora);
                 if (prefill) {
                     scratch(ops::gdn_control_proj_workspace_capacity_bytes(g->control, minimum,
                                                                            columns));
                     scratch(ops::linear_split_workspace_capacity_bytes(g->input, g->input_rows,
                                                                        first, last));
+                    if (has_lora) scratch(lora_scratch);
                     const auto kh = dimension(p.local.gdn.key_heads);
                     const auto vh = dimension(p.local.gdn.value_heads);
                     scratch(ragged ? ops::gated_delta_net_ragged_workspace_capacity_bytes(
@@ -90,14 +97,28 @@ std::size_t body(const ModelProfile& p, const EngineOptions& options, int first,
                 } else {
                     scratch(ops::gdn_input_proj_conv_control_workspace_capacity_bytes(
                         g->input, g->control, batch, first, last));
+                    if (has_lora) {
+                        scratch(ops::gdn_control_proj_workspace_capacity_bytes(g->control, minimum,
+                                                                               columns));
+                        scratch(ops::linear_split_workspace_capacity_bytes(g->input, g->input_rows,
+                                                                           first, last));
+                        scratch(lora_scratch);
+                    }
                 }
                 scratch(ops::gated_rmsnorm_linear_workspace_capacity_bytes(
                     g->output.qtype, g->output.n, g->output.k, dimension(p.local.gdn.value_dim),
                     g->output.policy, minimum, columns));
+                if (has_lora) {
+                    (void)a.alloc(DType::BF16,
+                                  {dimension(p.local.gdn.value_dim),
+                                   dimension(p.local.gdn.value_heads), columns});
+                    scratch(std::max(linear(g->output, minimum, columns), lora_scratch));
+                }
             } else {
                 const auto& q = std::get<QsaProfile>(layer.mixer);
                 (void)workspace::qsa(a, p.local.qsa, columns);
                 scratch(qsa_projection_workspace_bytes(q, minimum, columns));
+                if (has_lora) scratch(lora_scratch);
                 const auto buckets = ops::ContextBucketRange::through(options.max_context);
                 const auto qh      = dimension(p.local.qsa.query_heads);
                 const auto kh      = dimension(p.local.qsa.kv_heads);
@@ -118,7 +139,7 @@ std::size_t body(const ModelProfile& p, const EngineOptions& options, int first,
             }
         }
         scratch(ops::hc_combine_norm_mix_workspace_capacity_bytes(layer.ffn_hc, lo, hi));
-        scratch(feed_forward_workspace_bytes(layer, minimum, columns));
+        scratch(feed_forward_workspace_bytes(layer, minimum, columns, lora_max_rank));
         if (!mtp && offload) {
             scratch(offload->workspace_bytes(std::get<MoeProfile>(layer.ffn).bank, minimum, columns,
                                              !prefill));

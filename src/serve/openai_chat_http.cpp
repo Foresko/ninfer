@@ -28,7 +28,9 @@ void HttpServer::handle_chat_completions(const httplib::Request& req, httplib::R
         RequestLimits limits;
         limits.default_max_tokens = options_.launch.generation.max_tokens;
         request                   = parse_chat_completion_request(parse_json_body(req), limits);
-        request.generation.residual_projection = resolve_model(request.model);
+        const auto selected       = resolve_model(request.model);
+        request.generation.residual_projection = selected.residual_projection;
+        request.generation.lora_adapter        = selected.lora_adapter;
     } catch (const ApiException& exception) {
         write_openai_error(res, exception.error());
         return;

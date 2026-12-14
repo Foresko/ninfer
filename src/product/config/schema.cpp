@@ -149,6 +149,8 @@ constexpr FieldSpec kFields[] = {
     {Field::ResidualProjectionModelId, "server.residual_projection_model_id",
      "--residual-projection-model-id", "", "ID",
      "Public model ID whose requests apply --residual-projection.", Scope::Serve},
+    {Field::LoraAdapters, "server.lora_adapters", "--lora-adapter", "", "ID=FILE",
+     "LoRA adapter (.nirlora, Qwen4) served under ID; repeat to append.", Scope::Serve},
 };
 static_assert(std::size(kFields) == static_cast<std::size_t>(Field::Count));
 
@@ -460,6 +462,24 @@ FieldValue parse_field_value(Field field, const RawValue& value, bool command_li
         } else if (std::any_of(result.begin(), result.end(),
                                [](const auto& v) { return v.empty(); }))
             invalid("stop strings must be nonempty");
+        return result;
+    }
+    case Field::LoraAdapters: {
+        std::vector<std::string> result;
+        if (command_line)
+            result.push_back(text(value, true));
+        else {
+            const auto* values = std::get_if<std::vector<std::string>>(&value);
+            if (!values) invalid("expected an array of strings");
+            result = *values;
+        }
+        if (result.size() > kMaxLoraAdapters)
+            invalid("at most " + std::to_string(kMaxLoraAdapters) + " LoRA adapters are supported");
+        for (const auto& entry : result) {
+            const auto eq = entry.find('=');
+            if (eq == std::string::npos || eq == 0 || eq + 1 >= entry.size())
+                invalid("expected ID=FILE");
+        }
         return result;
     }
     case Field::Count:

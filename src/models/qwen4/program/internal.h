@@ -63,7 +63,8 @@ struct ComputeFrame {
     std::optional<VerifyRound> verify;
     std::optional<PackedPrefill> packed;
     std::unique_ptr<execution::TextRun> run;
-    models::TargetGraphBody* graph = nullptr;
+    models::TargetGraphBody* graph          = nullptr;
+    models::DecodeGraphSuite* active_graphs = nullptr;
     std::optional<speculative::RoundRoute> graph_route;
     TargetReplay target_replay;
     execution::BatchView batch;
@@ -73,7 +74,8 @@ struct ComputeFrame {
     bool decision_requested = false, sequence = false;
     bool release_vision = false;
     bool first_sample = false, timer_started = false;
-    bool graph_main = false;
+    bool graph_main  = false;
+    bool lora_active = false;
     std::vector<ops::ContextBucket> draft_buckets;
     std::uint32_t tokens = 0, visible = 0, layer = 0;
     std::uint32_t score_at = 0, score_count = 0;
@@ -199,6 +201,7 @@ public:
     PinnedHostBuffer draft_output;
     const ExecutionShape& shape;
     std::unique_ptr<models::DecodeGraphSuite> graphs;
+    std::unique_ptr<models::DecodeGraphSuite> lora_graphs;
     std::unique_ptr<GraphInputs> graph_inputs;
     std::optional<GraphMemorySummary> graph_memory;
     std::size_t workspace_lifetime_peak = 0;
@@ -213,6 +216,8 @@ public:
     bool drained = false;
     // Loaded from ExecutionShape::residual_projection; consumed by every Main TextRun.
     std::optional<execution::ResidualProjection> projection;
+    // Loaded from ExecutionShape::lora_adapters; consumed by Main TextRun when active.
+    std::optional<execution::LoraAdapterSet> lora;
 };
 
 [[nodiscard]] ops::SamplingConfig sampling_config(const ResolvedSamplingParameters&);

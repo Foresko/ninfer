@@ -41,6 +41,7 @@ struct RequestPlan {
     // Selected residual projection (0 = stock model). Also part of `domain`, so prefixes and
     // checkpoints computed under one projection never restore under another.
     std::uint32_t residual_projection = 0;
+    std::uint32_t lora_adapter        = 0;
 
     [[nodiscard]] bool can_checkpoint(std::uint32_t frontier) const;
 };

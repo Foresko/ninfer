@@ -17,9 +17,10 @@ struct BatchLayout {
     std::optional<TensorRegion> raw_tail, raw_tail_offsets;
     TensorRegion count_slots, sampling_positions;
     std::uint32_t max_positions;
-    // Per-row residual projection flags; present only when the Engine has a projection. Lies
-    // between live_rows and sampling_positions so every row-metadata upload carries it.
+    // Per-row residual projection and LoRA adapter flags; present only when configured.
+    // Lie between live_rows and sampling_positions so every row-metadata upload carries them.
     std::optional<TensorRegion> projection_rows;
+    std::optional<TensorRegion> lora_rows;
 };
 
 struct MtpBatchLayout {
@@ -59,6 +60,7 @@ struct PackedInputLayout {
     TensorRegion source_offsets, destination_offsets, table_rows;
     std::optional<TensorRegion> raw_tail, raw_tail_offsets;
     std::optional<TensorRegion> projection_segments; // I32 per segment, inside ingress
+    std::optional<TensorRegion> lora_segments;       // I32 per segment, inside ingress
     LayoutRegion ingress;
 };
 

@@ -61,6 +61,7 @@ void RankProgramImpl::prepare_main_inputs(std::span<const WorkRow> rows, std::ui
         host(io.main_tables)[b] = -1;
         host(io.count_slots)[b] = -1;
         if (io.projection_rows) host(*io.projection_rows)[b] = 0;
+        if (io.lora_rows) host(*io.lora_rows)[b] = 0;
     }
     frame.visible               = 1;
     std::uint32_t active_tokens = 0;
@@ -71,6 +72,10 @@ void RankProgramImpl::prepare_main_inputs(std::span<const WorkRow> rows, std::ui
             host(*io.projection_rows)[b] = static_cast<std::int32_t>(row.residual_projection);
         else if (row.residual_projection)
             throw std::logic_error("residual projection row without projection buffers");
+        if (io.lora_rows)
+            host(*io.lora_rows)[b] = static_cast<std::int32_t>(row.lora_adapter);
+        else if (row.lora_adapter)
+            throw std::logic_error("LoRA adapter row without LoRA buffers");
         const auto valid          = frame.verify ? frame.verify->extents[b] + 1 : row.ids.size();
         host(io.valid_columns)[b] = valid;
         active_tokens += valid;
@@ -172,6 +177,10 @@ execution::BatchView RankProgramImpl::prepare_packed_inputs(const PackedInputLay
             i32(*io.projection_segments)[s] = static_cast<std::int32_t>(row.residual_projection);
         else if (row.residual_projection && !history)
             throw std::logic_error("residual projection segment without projection buffers");
+        if (io.lora_segments)
+            i32(*io.lora_segments)[s] = static_cast<std::int32_t>(row.lora_adapter);
+        else if (row.lora_adapter && !history)
+            throw std::logic_error("LoRA adapter segment without LoRA buffers");
         if (io.raw_tail) {
             std::copy(row.ple_raw_tail->begin(), row.ple_raw_tail->end(),
                       i32(*io.raw_tail).begin() + 2 * s);
@@ -220,7 +229,12 @@ execution::BatchView RankProgramImpl::prepare_packed_inputs(const PackedInputLay
                                              .slice(0, 0, static_cast<std::int32_t>(members.size()))
                                        : Tensor{},
             .projection_token_rows =
-                io.projection_segments ? device_tensor(io.token_to_seq) : Tensor{}};
+                io.projection_segments ? device_tensor(io.token_to_seq) : Tensor{},
+            .lora_rows = io.lora_segments
+                             ? device_tensor(*io.lora_segments)
+                                   .slice(0, 0, static_cast<std::int32_t>(members.size()))
+                             : Tensor{},
+            .lora_token_rows = io.lora_segments ? device_tensor(io.token_to_seq) : Tensor{}};
 }
 
 void RankProgramImpl::prepare_packed_prefill() {
@@ -340,7 +354,7 @@ void RankProgramImpl::prepare_main() {
     if (f.graph_route && !f.sequence) {
         const auto* forward    = std::get_if<ForwardWork>(&f.request.work.operation);
         const auto& route      = *f.graph_route;
-        f.graph                = &graphs->target(route);
+        f.graph                = &f.active_graphs->target(route);
         f.target_replay        = {.bucket        = ops::select_context_bucket(f.visible),
                                   .head          = f.verify || forward->sample != SampleKind::None,
                                   .active_tokens = dimension(f.batch.active_tokens)};
@@ -355,12 +369,12 @@ void RankProgramImpl::prepare_main() {
             if (f.verify) {
                 f.target_replay.readback = constrained;
                 const ProposalReplay proposal{.buckets = f.draft_buckets};
-                if (graphs->topology() == ProposalTopology::SplitProposal)
-                    graphs->launch_proposal(route, proposal);
+                if (f.active_graphs->topology() == ProposalTopology::SplitProposal)
+                    f.active_graphs->launch_proposal(route, proposal);
                 else
                     f.target_replay.proposal = proposal;
             }
-            const auto progress = graphs->start_target(route, f.target_replay);
+            const auto progress = f.active_graphs->start_target(route, f.target_replay);
             request_decision();
             f.graph_main = true;
             f.phase      = progress == TargetProgress::Complete ? ComputePhase::AfterMain
@@ -368,9 +382,9 @@ void RankProgramImpl::prepare_main() {
         } else {
             f.graph_main = !resources.experts;
             if (!f.graph_main) gpu_timer.begin_target();
-            if (f.verify && graphs->topology() == ProposalTopology::FusedMtpPrefix) {
+            if (f.verify && f.active_graphs->topology() == ProposalTopology::FusedMtpPrefix) {
                 f.target_replay.proposal = {.buckets = f.draft_buckets, .slot = f.ple->slot};
-                (void)graphs->start_target(route, f.target_replay);
+                (void)f.active_graphs->start_target(route, f.target_replay);
                 ple_driver.proposal_submitted(*f.ple, f.verify->extents, route.mtp_steps);
                 ple_driver.seal(f.ple, f.verify->extents);
                 f.phase = ComputePhase::AwaitPle;
@@ -396,7 +410,9 @@ void RankProgramImpl::prepare_main() {
                                              parallel ? ple_driver.collective_ready() : nullptr,
                                              f.conditioning,
                                              f.features,
-                                             projection ? &*projection : nullptr};
+                                             projection ? &*projection : nullptr,
+                                             lora ? &*lora : nullptr,
+                                             f.lora_active};
     execution::StateUpdate update = execution::StepUpdate{};
     if (f.verify)
         update.emplace<execution::VerifyRecords>(resources.replay(t).records);
@@ -619,7 +635,7 @@ void RankProgramImpl::prepare_decision() {
                           : f.sequence ? 1
                                        : dimension(f.physical.rows);
     if (f.graph && !f.first_sample) {
-        graphs->decide(*f.graph_route);
+        f.active_graphs->decide(*f.graph_route);
     } else {
         if (f.verify) {
             const auto& work = std::get<SpeculativeWork>(f.request.work.operation);

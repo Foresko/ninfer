@@ -490,18 +490,23 @@ void HttpServer::register_routes() {
     });
 }
 
-std::uint32_t HttpServer::resolve_model(std::string_view requested) const {
+HttpServer::ModelSelection HttpServer::resolve_model(std::string_view requested) const {
     if (options_.residual_projection_model_id &&
         requested == *options_.residual_projection_model_id)
-        return 1;
+        return {.residual_projection = 1};
+    for (std::size_t i = 0; i < options_.lora_adapters.size(); ++i) {
+        if (requested == options_.lora_adapters[i].model_id)
+            return {.lora_adapter = static_cast<std::uint32_t>(i + 1)};
+    }
     validate_openai_model(requested, public_model_id_);
-    return 0;
+    return {};
 }
 
 std::vector<std::string> HttpServer::served_model_ids() const {
     std::vector<std::string> ids{public_model_id_};
     if (options_.residual_projection_model_id)
         ids.push_back(*options_.residual_projection_model_id);
+    for (const auto& adapter : options_.lora_adapters) ids.push_back(adapter.model_id);
     return ids;
 }
 
@@ -541,6 +546,14 @@ void HttpServer::attach(GenerationService& service) {
     if (options_.residual_projection_model_id &&
         *options_.residual_projection_model_id == public_model_id_)
         throw std::invalid_argument("residual projection model ID must differ from the model ID");
+    for (const auto& adapter : options_.lora_adapters) {
+        if (adapter.model_id == public_model_id_)
+            throw std::invalid_argument("LoRA adapter model ID must differ from the model ID");
+        if (options_.residual_projection_model_id &&
+            adapter.model_id == *options_.residual_projection_model_id)
+            throw std::invalid_argument(
+                "LoRA adapter model ID must differ from the residual projection model ID");
+    }
     service_         = &service;
     observations_.attach(service.snapshot());
     metrics_.configure(public_model_id_, service.engine_options(), service.startup_report(),

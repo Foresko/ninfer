@@ -74,6 +74,7 @@ enum class Field {
     Choices,
     ResidualProjection,
     ResidualProjectionModelId,
+    LoraAdapters,
     Count,
 };
 

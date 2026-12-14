@@ -50,8 +50,13 @@ public:
 
 private:
     // The public model ID runs the stock model; the configured residual projection ID selects
-    // projection 1. Any other ID is model_not_found.
-    [[nodiscard]] std::uint32_t resolve_model(std::string_view requested) const;
+    // projection 1, and configured --lora-adapter IDs select 1-based lora_adapter. Any other ID
+    // is model_not_found.
+    struct ModelSelection {
+        std::uint32_t residual_projection = 0;
+        std::uint32_t lora_adapter        = 0;
+    };
+    [[nodiscard]] ModelSelection resolve_model(std::string_view requested) const;
     [[nodiscard]] std::vector<std::string> served_model_ids() const;
 
     class RequestLifecycle {

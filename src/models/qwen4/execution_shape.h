@@ -24,6 +24,13 @@ struct ExecutionShape {
         return residual_projection.empty() ? 0U : 1U;
     }
 
+    // LoRA adapter files (.nirlora); empty disables LoRA capture and fallback paths.
+    std::vector<std::filesystem::path> lora_adapters;
+
+    [[nodiscard]] std::uint32_t lora_adapter_count() const noexcept {
+        return static_cast<std::uint32_t>(lora_adapters.size());
+    }
+
     bool operator==(const ExecutionShape&) const = default;
 };
 

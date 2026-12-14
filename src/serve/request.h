@@ -205,6 +205,8 @@ struct GenerationRequest {
     SamplingParams sampling;
     // Set by the HTTP layer from the requested model ID; 0 runs the stock model.
     std::uint32_t residual_projection = 0;
+    // Set by the HTTP layer from the requested model ID; 0 runs without LoRA.
+    std::uint32_t lora_adapter = 0;
 
     [[nodiscard]] bool uses_tools() const noexcept {
         return !tools.empty() && tool_choice.mode != ToolChoiceMode::None &&

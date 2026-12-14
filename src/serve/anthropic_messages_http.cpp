@@ -43,10 +43,18 @@ void HttpServer::handle_messages(const httplib::Request& req, httplib::Response&
         RequestLimits limits;
         limits.default_max_tokens = options_.launch.generation.max_tokens;
         request                   = parse_anthropic_messages_request(parse_json_body(req), limits);
-        // Messages accept any model name; only the projection ID selects the projection.
+        // Messages accept any model name; only the projection or LoRA IDs select an override.
         if (options_.residual_projection_model_id &&
-            request.model == *options_.residual_projection_model_id)
+            request.model == *options_.residual_projection_model_id) {
             request.generation.residual_projection = 1;
+        } else {
+            for (std::size_t i = 0; i < options_.lora_adapters.size(); ++i) {
+                if (request.model == options_.lora_adapters[i].model_id) {
+                    request.generation.lora_adapter = static_cast<std::uint32_t>(i + 1);
+                    break;
+                }
+            }
+        }
     } catch (const ApiException& exception) {
         write_anthropic_error(res, exception.error(), request_id);
         return;

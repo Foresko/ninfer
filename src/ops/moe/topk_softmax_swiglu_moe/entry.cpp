@@ -33,29 +33,31 @@ struct CallStorage {
 
 template <class Arena>
 CallStorage allocate(Arena& arena, const impl::Plan& plan, int tokens, const MoeProfile& profile,
-                     ExpertSubsetKind subset) {
+                     ExpertSubsetKind subset, bool with_shared = true) {
     CallStorage out;
     const auto& p     = profile.routed;
     const bool routed = subset != ExpertSubsetKind::None;
     if (routed) { out.routes = detail::allocate_routes(arena, p.top_k, tokens); }
-    out.shared = arena.alloc(DType::FP32, {tokens});
+    if (with_shared) { out.shared = arena.alloc(DType::FP32, {tokens}); }
     if (routed) {
         // Router scratch remains live during PDL overlap with expert activations.
         out.route = routing::allocate_route(arena, plan.router, tokens, p.experts);
     }
 #if NINFER_TARGET_RTX5090 || NINFER_TARGET_SPARK
     if (plan.implementation == kernel::ExpertImplementation::Nvfp4H2048) {
-        out.nvfp4 = kernel::nvfp4_h2048::allocate(arena, p.ffn, &profile.shared, tokens, subset);
+        out.nvfp4 = kernel::nvfp4_h2048::allocate(
+            arena, p.ffn, with_shared ? &profile.shared : nullptr, tokens, subset);
         return out;
     }
 #endif
     if (plan.implementation == kernel::ExpertImplementation::BlockScaled) {
-        out.block_scaled = block_scaled::allocate(arena, plan.block_scaled, tokens, routed,
-                                                  profile.shared.intermediate);
+        out.block_scaled = block_scaled::allocate(
+            arena, plan.block_scaled, tokens, routed,
+            with_shared ? profile.shared.intermediate : 0);
         return out;
     }
     if (!routed) {
-        out.experts = integer::allocate_shared(arena, tokens);
+        if (with_shared) out.experts = integer::allocate_shared(arena, tokens);
         return out;
     }
     out.experts = plan.integer.grouped
@@ -206,6 +208,120 @@ void topk_softmax_swiglu_moe(const Tensor& x, const MoeProfile& profile, const M
         } else {
             integer::launch_token_swiglu(input, p, weights.routed, storage.routes, subset, &shared,
                                          mode, output, plan.integer.token, storage.experts,
+                                         count == 1 ? next_prefetch : MoeExecutionHints{},
+                                         execution);
+        }
+    }
+}
+
+std::size_t topk_softmax_routed_moe_workspace_capacity_bytes(const MoeProfile& profile,
+                                                             ExpertSubsetKind subset,
+                                                             MoeEpilogue mode, int first,
+                                                             int last) {
+    const auto& shape = impl::shape_dispatch(profile);
+    detail::validate_output(DType::BF16, mode);
+    detail::validate_interval(first, last);
+    detail::validate_subset_kind(subset);
+    return detail::interval_capacity(
+        first, last, shape.allocation_boundaries, shape.slice_tokens(subset), [&](int tokens) {
+            WorkspaceLayoutBuilder layout;
+            (void)allocate(layout, shape.select(tokens, profile.shared.intermediate, subset),
+                           tokens, profile, subset, false);
+            return layout.peak_bytes(1);
+        });
+}
+
+void topk_softmax_routed_moe(const Tensor& x, const MoeProfile& profile, const Weight& control,
+                             const CudaSwiGLUExperts& routed, ExpertSubset subset,
+                             MoeEpilogue mode, Tensor& destination, Tensor& shared_coefficients,
+                             MoeTokenValidity validity, MemoryArena& workspace,
+                             CudaExecutionView execution, const MoeExecutionHints& hints) {
+    const auto& shape = impl::shape_dispatch(profile);
+    if (destination.dtype != DType::BF16) {
+        throw std::invalid_argument("routed MoE requires BF16 destination");
+    }
+    detail::MoeOperands operands("topk_softmax_routed_moe", execution);
+    const auto& p    = profile.routed;
+    const int tokens = operands.input(x, p.ffn.hidden);
+    operands.validity(validity, tokens);
+    operands.output(destination, p.ffn.hidden, tokens, mode);
+    operands.control(control, {p.ffn.hidden, p.experts, p.top_k});
+    operands.coefficient(shared_coefficients, tokens, true);
+    operands.subset(subset, p.experts);
+    if (subset.kind != ExpertSubsetKind::None) { operands.experts(routed, p); }
+    auto workspace_scope = workspace.scope();
+    MemoryArena scratch(workspace.alloc_bytes(topk_softmax_routed_moe_workspace_capacity_bytes(
+        profile, subset.kind, mode, tokens, tokens)));
+    operands.workspace(scratch.storage());
+    operands.finish();
+    nvtx::ScopedRange range(nvtx::Name::TopkSoftmaxSwiGLUMoe, nvtx::Category::Moe, tokens);
+    const int slice = shape.slice_tokens(subset.kind);
+    for (std::int64_t start = 0; start < tokens; start += slice) {
+        const int offset          = static_cast<int>(start);
+        const int count           = std::min(tokens - offset, slice);
+        const auto plan           = shape.select(count, profile.shared.intermediate, subset.kind);
+        const auto input          = x.slice(1, offset, count);
+        auto output               = destination.slice(1, offset, count);
+        auto shared_slice         = shared_coefficients.slice(0, offset, count);
+        auto scope                = scratch.scope();
+        auto storage              = allocate(scratch, plan, count, profile, subset.kind, false);
+        const auto token_validity = kernel::token_validity(validity, offset);
+        storage.experts.token_validity      = token_validity;
+        storage.block_scaled.token_validity = token_validity;
+        if (subset.kind == ExpertSubsetKind::None) {
+            routing::launch_shared_gate(input, control, shared_slice, token_validity, execution);
+            if (mode == MoeEpilogue::Write) {
+                CUDA_CHECK(cudaMemsetAsync(
+                    output.data, 0,
+                    static_cast<std::size_t>(p.ffn.hidden) * count * sizeof(std::uint16_t),
+                    execution.stream()));
+            }
+            continue;
+        }
+#if NINFER_TARGET_RTX5090 || NINFER_TARGET_SPARK
+        if (plan.implementation == kernel::ExpertImplementation::Nvfp4H2048) {
+            routing::launch_route(input, control, storage.routes, shared_slice, plan.router,
+                                  storage.route, {}, token_validity, execution);
+#    if NINFER_TARGET_RTX5090
+            kernel::nvfp4_h2048::launch(input, p.ffn, routed, storage.routes, subset, nullptr, mode,
+                                        output, storage.nvfp4, token_validity, execution,
+                                        plan.router.programmatic, false);
+#    else
+            kernel::nvfp4_h2048::launch(input, p.ffn, routed, storage.routes, subset, nullptr, mode,
+                                        output, storage.nvfp4, token_validity, execution, false);
+#    endif
+            continue;
+        }
+#endif
+        if (plan.implementation == kernel::ExpertImplementation::BlockScaled) {
+            routing::launch_route(input, control, storage.routes, shared_slice, plan.router,
+                                  storage.route, {}, token_validity, execution);
+            block_scaled::launch(input, routed, storage.routes, subset, nullptr, mode, output,
+                                 plan.block_scaled, storage.block_scaled, execution);
+            continue;
+        }
+        const MoeExecutionHints next_prefetch{
+            hints.read_ahead, std::min(hints.read_ahead_bytes, std::size_t{8} << 20)};
+        routing::launch_route(input, control, storage.routes, shared_slice, plan.router,
+                              storage.route, {}, token_validity, execution);
+        if (plan.integer.grouped) {
+            if (!plan.router.count_assignments) {
+                integer::launch_group_count(storage.routes, subset, storage.experts.groups,
+                                            execution);
+            }
+            integer::launch_group_scan(storage.routes, plan.integer.group, storage.experts.groups,
+                                       execution);
+            if (plan.integer.group.adaptive) {
+                integer::launch_token_swiglu(input, p, routed, storage.routes, subset, nullptr,
+                                             mode, output, plan.integer.token, storage.experts, {},
+                                             execution, true);
+            }
+            integer::launch_group_index(storage.routes, storage.experts.groups, execution);
+            integer::launch_grouped_swiglu(input, p, routed, storage.routes, nullptr, mode, output,
+                                           plan.integer.group, storage.experts, execution);
+        } else {
+            integer::launch_token_swiglu(input, p, routed, storage.routes, subset, nullptr, mode,
+                                         output, plan.integer.token, storage.experts,
                                          count == 1 ? next_prefetch : MoeExecutionHints{},
                                          execution);
         }

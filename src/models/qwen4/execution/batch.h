@@ -22,6 +22,8 @@ struct BatchView {
     // Residual projection selection (empty when the Engine has none). Flags are I32 per batch
     // row or packed segment; token_rows maps packed columns to segments.
     Tensor projection_rows, projection_token_rows;
+    // LoRA adapter selection (empty when the Engine has no LoRA adapters). Same indexing as above.
+    Tensor lora_rows, lora_token_rows;
 };
 
 struct SequenceState {

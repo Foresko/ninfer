@@ -1,6 +1,7 @@
 #include "models/qwen4/execution/qsa.h"
 #include "models/qwen4/execution/workspace.h"
 #include "ninfer/ops/linear_split.h"
+#include "ninfer/ops/lora.h"
 
 #include <algorithm>
 
@@ -9,10 +10,12 @@ namespace ninfer::models::qwen4::execution {
 QsaRun::QsaRun(const Tensor& input, const QsaConfig& c, const QsaParameters& p, BatchView batch,
                ops::QsaTailStateView before, std::optional<ops::QsaTailStateView> after,
                ops::QsaCacheView cache, ops::QsaRawRecordWriteView records, Tensor output,
-               MemoryArena& arena, CudaExecutionView cuda, const PackedPrefillState* packed)
+               MemoryArena& arena, CudaExecutionView cuda, const PackedPrefillState* packed,
+               const LoraAdapterSet* lora, std::uint32_t lora_layer)
     : input_(input), output_(output), config_(c), parameters_(p), batch_(batch), before_(before),
       after_(after), cache_(cache), records_(records), arena_(arena), cuda_(cuda), packed_(packed),
-      scope_(arena.scope()), buffers_(workspace::qsa(arena, c, batch.tokens * batch.batch)) {}
+      lora_(lora), lora_layer_(lora_layer), scope_(arena.scope()),
+      buffers_(workspace::qsa(arena, c, batch.tokens * batch.batch)) {}
 
 void QsaRun::prepare() {
     const auto d = dimension(config_.head_dim), qh = dimension(config_.query_heads),
@@ -40,6 +43,29 @@ void QsaRun::prepare() {
         const std::array kv{buffers_.key.view({kw, m}), buffers_.value.view({kw, m}),
                             buffers_.index_query.view({iq, m}), buffers_.index_key};
         ops::linear_split(input_, main->kv_index, kv, arena_, cuda_);
+    }
+    if (lora_ != nullptr && !lora_->empty()) {
+        const auto selection = lora_row_selection(batch_);
+        if (lora_->has(lora_layer_, LoraTarget::QsaQProj)) {
+            auto scratch = arena_.scope();
+            auto q_view  = buffers_.query.view({qw, m});
+            auto g_view  = buffers_.gate.view({qw, m});
+            ops::lora_add_split(input_, q_view, g_view,
+                                lora_->module(lora_layer_, LoraTarget::QsaQProj), selection,
+                                arena_, cuda_);
+        }
+        if (lora_->has(lora_layer_, LoraTarget::QsaKProj)) {
+            auto scratch = arena_.scope();
+            auto k_view  = buffers_.key.view({kw, m});
+            ops::lora_add(input_, k_view, lora_->module(lora_layer_, LoraTarget::QsaKProj),
+                          selection, arena_, cuda_);
+        }
+        if (lora_->has(lora_layer_, LoraTarget::QsaVProj)) {
+            auto scratch = arena_.scope();
+            auto v_view  = buffers_.value.view({kw, m});
+            ops::lora_add(input_, v_view, lora_->module(lora_layer_, LoraTarget::QsaVProj),
+                          selection, arena_, cuda_);
+        }
     }
     auto query       = buffers_.query.view({d, qh, t, b});
     auto index_query = buffers_.index_query.view({id, ih, t, b});
@@ -135,9 +161,18 @@ void QsaReadout::execute(ops::ContextBucket bucket, MemoryArena& arena,
 }
 
 void QsaRun::finish() {
-    ops::linear(
-        buffers_.output.view({dimension(config_.query_width()), batch_.tokens * batch_.batch}),
-        parameters_.output.weight, output_, parameters_.output.policy, arena_, cuda_);
+    auto flat_output =
+        buffers_.output.view({dimension(config_.query_width()), batch_.tokens * batch_.batch});
+    {
+        auto scratch = arena_.scope();
+        ops::linear(flat_output, parameters_.output.weight, output_, parameters_.output.policy,
+                    arena_, cuda_);
+    }
+    if (lora_ != nullptr && lora_->has(lora_layer_, LoraTarget::QsaOProj)) {
+        auto scratch = arena_.scope();
+        ops::lora_add(flat_output, output_, lora_->module(lora_layer_, LoraTarget::QsaOProj),
+                      lora_row_selection(batch_), arena_, cuda_);
+    }
 }
 
 void QsaRun::execute(const QsaSubmit& submit) {

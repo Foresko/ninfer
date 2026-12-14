@@ -318,6 +318,14 @@ StartupConfigurationView view(const LaunchOptions& launch, EntryPoint entry, con
         case Field::ResidualProjectionModelId:
             value = server->residual_projection_model_id.value_or("");
             break;
+        case Field::LoraAdapters: {
+            std::vector<std::string> formatted;
+            formatted.reserve(server->lora_adapters.size());
+            for (const auto& adapter : server->lora_adapters)
+                formatted.push_back(adapter.model_id + "=" + adapter.path.string());
+            value = std::move(formatted);
+            break;
+        }
         case Field::Count:
             continue;
         }

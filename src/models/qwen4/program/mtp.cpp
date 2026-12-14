@@ -446,7 +446,7 @@ void RankProgramImpl::prepare_mtp() {
     for (std::uint32_t step = steps; step < frame.draft_steps.size(); ++step)
         (void)mtp_inputs(frame.draft_steps[step], {}, 1, {}, false);
     if (f.graph_route && (!ple_driver.requires_handoff() ||
-                          graphs->topology() == ProposalTopology::FusedMtpPrefix)) {
+                          f.active_graphs->topology() == ProposalTopology::FusedMtpPrefix)) {
         prepare_main();
         return;
     }
@@ -457,8 +457,8 @@ void RankProgramImpl::prepare_mtp() {
     {
         const nvtx::ScopedRange range(nvtx::Name::DecodeMtpDraft, nvtx::Category::Mtp);
         if (f.graph_route) {
-            graphs->launch_proposal(*f.graph_route,
-                                    {.buckets = f.draft_buckets, .slot = f.ple->slot});
+            f.active_graphs->launch_proposal(*f.graph_route,
+                                             {.buckets = f.draft_buckets, .slot = f.ple->slot});
             ple_driver.proposal_submitted(*f.ple, round.extents, steps);
         } else {
             for (std::uint32_t step = 0; step < steps; ++step) {

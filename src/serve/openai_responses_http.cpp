@@ -246,10 +246,11 @@ void HttpServer::handle_responses(const httplib::Request& req, httplib::Response
         RequestLimits limits;
         limits.default_max_tokens = options_.launch.generation.max_tokens;
         request = parse_openai_responses_create_request(parse_json_body(req), limits);
-        const auto projection = resolve_model(request.prompt.model);
+        const auto selected = resolve_model(request.prompt.model);
         resolved = resolve_openai_responses_prompt(request.prompt, openai_responses_store_, id,
                                                    request.store);
-        resolved.generation.residual_projection = projection;
+        resolved.generation.residual_projection = selected.residual_projection;
+        resolved.generation.lora_adapter        = selected.lora_adapter;
     } catch (const ApiException& exception) {
         write_openai_error(res, responses_error(exception.error()));
         return;

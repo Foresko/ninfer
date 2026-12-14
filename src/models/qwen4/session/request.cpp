@@ -77,10 +77,14 @@ RequestBasePlan Session::plan_request(qwen::PreparedPrompt&& prompt,
     plan->sampling = options.sampling;
     if (options.residual_projection > p.shape.residual_projections())
         throw std::invalid_argument("residual projection is not configured for this Engine");
+    if (options.lora_adapter > p.shape.lora_adapter_count())
+        throw std::invalid_argument("selected LoRA adapter is not configured for this Engine");
     plan->residual_projection = options.residual_projection;
+    plan->lora_adapter        = options.lora_adapter;
     plan->domain              = (static_cast<std::uint32_t>(p.shape.kv_storage) << 16U) |
                    (static_cast<std::uint32_t>(p.shape.linear_state_dtype) << 24U) |
-                   options.residual_projection;
+                   ((options.lora_adapter & 0xFFU) << 8U) |
+                   (options.residual_projection & 0xFFU);
     for (const auto& item : input.vision_items) plan->media.push_back({&item});
     plan->query = context::PrefixQuery(p.prefixes, plan->domain, plan->identity_view());
     if (plan->reuse) {

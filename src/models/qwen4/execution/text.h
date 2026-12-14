@@ -1,5 +1,6 @@
 #pragma once
 
+#include "models/qwen4/execution/lora.h"
 #include "models/qwen4/execution/qsa.h"
 
 #include "models/qwen4/execution/batch.h"
@@ -25,6 +26,8 @@ struct TextExecution {
     Tensor conditioning;
     Tensor features;
     const ResidualProjection* projection = nullptr;
+    const LoraAdapterSet* lora           = nullptr;
+    bool lora_active                     = false;
 };
 
 // Activations stay live across the Host PLE handoff. All borrowed views follow the Program's

@@ -84,7 +84,8 @@ void RankProgramImpl::prepare_dflash() {
     }
     const auto drafts = draft_proposals(batch, steps);
     if (f.graph_route) {
-        graphs->launch_proposal(*f.graph_route, {.buckets = f.draft_buckets, .slot = f.ple->slot});
+        f.active_graphs->launch_proposal(*f.graph_route,
+                                         {.buckets = f.draft_buckets, .slot = f.ple->slot});
         ple_driver.proposal_block_submitted(*f.ple, work.draft_extents, steps);
     } else {
         install_decode(batch);

@@ -53,6 +53,8 @@ struct WorkRow {
     bool retain_sample = false;
     // 0 = stock model; otherwise the Engine's residual projection applies to this row.
     std::uint32_t residual_projection = 0;
+    // 0 = no LoRA; 1..N applies the Engine's lora_adapters[N - 1] to this row.
+    std::uint32_t lora_adapter = 0;
 };
 
 struct PlePrefetch {

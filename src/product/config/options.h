@@ -84,6 +84,13 @@ inline constexpr std::size_t kDefaultMaxRequestBytes      = 384ULL << 20;
 inline constexpr std::size_t kDefaultResponseStoreRecords = 1024;
 inline constexpr std::size_t kDefaultResponseStoreBytes   = 256ULL << 20;
 
+inline constexpr std::size_t kMaxLoraAdapters = 32;
+
+struct LoraAdapterOption {
+    std::string model_id;
+    std::filesystem::path path;
+};
+
 struct ServeOptions {
     bool help_requested  = false;
     LaunchOptions launch = default_launch_options(EntryPoint::Serve);
@@ -97,6 +104,9 @@ struct ServeOptions {
     std::size_t response_store_max_bytes   = kDefaultResponseStoreBytes;
     // Requests naming this model apply launch.engine.residual_projection.
     std::optional<std::string> residual_projection_model_id;
+    // Repeatable --lora-adapter ID=FILE registrations; ID selects 1-based
+    // launch.engine.lora_adapters.
+    std::vector<LoraAdapterOption> lora_adapters;
 };
 
 [[nodiscard]] CliOptions parse_cli_options(int argc, char** argv);

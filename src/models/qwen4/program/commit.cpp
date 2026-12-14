@@ -53,7 +53,7 @@ void RankProgramImpl::commit_mtp(const Commit& commit) {
                                     buffers.commit_ingress.bytes),
         cuda);
     if (compute->graph)
-        graphs->commit(*compute->graph_route, rebuild_history, count_tokens);
+        compute->active_graphs->commit(*compute->graph_route, rebuild_history, count_tokens);
     else
         execute_mtp_commit(batch, width, rebuild_history, count_tokens);
 }
@@ -192,7 +192,7 @@ void RankProgramImpl::commit_dflash(const Commit& commit) {
                                                  io.commit_ingress.bytes),
                      cuda);
     if (f.graph)
-        graphs->commit(*f.graph_route, false, count_tokens);
+        f.active_graphs->commit(*f.graph_route, false, count_tokens);
     else
         execute_dflash_commit(batch, dimension(f.tokens), count_tokens);
 }

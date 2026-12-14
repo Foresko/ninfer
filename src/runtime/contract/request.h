@@ -25,6 +25,7 @@ struct ResolvedExecutionOptions {
     bool allow_prefix_reuse               = true;
     ThinkingControlOptions thinking;
     std::uint32_t residual_projection = 0;
+    std::uint32_t lora_adapter        = 0;
 };
 
 struct ResolvedRequestOptions {

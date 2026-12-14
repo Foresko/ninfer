@@ -195,6 +195,9 @@ struct EngineOptions {
     // Optional residual projection file (Qwen4 only). Requests select it with
     // ExecutionOptions::residual_projection = 1; empty disables the feature.
     std::filesystem::path residual_projection;
+    // Optional LoRA adapter files (.nirlora, Qwen4 only, max 32). 1-based index
+    // selected via ExecutionOptions::lora_adapter; empty disables LoRA paths.
+    std::vector<std::filesystem::path> lora_adapters;
 };
 
 // Immutable model-owned values used when a request does not override a sampling field. Seed is
@@ -268,6 +271,8 @@ struct ExecutionOptions {
     ThinkingControlOptions thinking;
     // 0 runs the stock model; 1 applies EngineOptions::residual_projection.
     std::uint32_t residual_projection = 0;
+    // 0 runs without LoRA; 1..N applies EngineOptions::lora_adapters[N - 1].
+    std::uint32_t lora_adapter = 0;
 };
 
 struct OutputOptions {

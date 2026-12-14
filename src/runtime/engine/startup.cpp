@@ -42,6 +42,14 @@ void validate_options(const EngineOptions& options) {
     if (options.media_preprocess_threads > 64) {
         throw std::invalid_argument("Engine media_preprocess_threads must be in [0,64]");
     }
+    if (options.lora_adapters.size() > 32) {
+        throw std::invalid_argument("Engine lora_adapters supports at most 32 adapters");
+    }
+    for (const auto& adapter : options.lora_adapters) {
+        if (adapter.empty()) {
+            throw std::invalid_argument("Engine lora_adapters entries must not be empty");
+        }
+    }
 }
 
 } // namespace
@@ -91,6 +99,10 @@ ConstructedModel construct_model(EngineOptions& options) {
         (architecture != models::Architecture::Qwen4 ||
          (options.deployment && options.deployment->ranks.size() > 1)))
         throw std::invalid_argument("residual projection supports only single-rank Qwen4");
+    if (!options.lora_adapters.empty() &&
+        (architecture != models::Architecture::Qwen4 ||
+         (options.deployment && options.deployment->ranks.size() > 1)))
+        throw std::invalid_argument("LoRA adapters support only single-rank Qwen4");
     switch (architecture) {
     case models::Architecture::Glm5Next: {
 #if NINFER_ENABLE_DISTRIBUTED

@@ -187,7 +187,9 @@ ExecutionShape describe_execution_shape(const execution::ModelProfile& profile,
             o.speculative.backend,
             narrow_dflash_targets(o),
             o.purpose == EnginePurpose::Generation ? o.residual_projection
-                                                   : std::filesystem::path{}};
+                                                   : std::filesystem::path{},
+            o.purpose == EnginePurpose::Generation ? o.lora_adapters
+                                                   : std::vector<std::filesystem::path>{}};
 }
 
 std::size_t ExecutionPlan::device_bytes() const {

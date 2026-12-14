@@ -129,7 +129,7 @@ CommandLine read_arguments(int argc, char** argv, EntryPoint entry,
 
 bool list_field(Field field) {
     return field == Field::StopIds || field == Field::Stop || field == Field::ReasoningStop ||
-           field == Field::Choices;
+           field == Field::Choices || field == Field::LoraAdapters;
 }
 
 void select_constraint(StartupPatch& patch, std::string kind, ConfigSource source) {
@@ -569,6 +569,27 @@ ParsedOptions parse(int argc, char** argv, EntryPoint entry,
         case Field::ResidualProjectionModelId:
             if (!string().empty()) parsed.serve.residual_projection_model_id = string();
             break;
+        case Field::LoraAdapters:
+            for (const auto& entry : std::get<std::vector<std::string>>(value)) {
+                const auto eq = entry.find('=');
+                if (eq == std::string::npos || eq == 0 || eq + 1 >= entry.size()) {
+                    field_error(spec, setting->source, command.config_path, "expected ID=FILE");
+                }
+                const std::string id = entry.substr(0, eq);
+                if (std::any_of(parsed.serve.lora_adapters.begin(),
+                                parsed.serve.lora_adapters.end(),
+                                [&](const auto& existing) { return existing.model_id == id; })) {
+                    field_error(spec, setting->source, command.config_path,
+                                "duplicate LoRA adapter model ID: " + id);
+                }
+                auto resolved = std::filesystem::path(entry.substr(eq + 1));
+                if (setting->source.kind == ConfigSourceKind::File && resolved.is_relative())
+                    resolved = command.config_path.parent_path() / resolved;
+                resolved = std::filesystem::absolute(resolved).lexically_normal();
+                parsed.serve.lora_adapters.push_back({id, resolved});
+                engine.lora_adapters.push_back(std::move(resolved));
+            }
+            break;
         case Field::Count:
             break;
         }
@@ -582,6 +603,18 @@ ParsedOptions parse(int argc, char** argv, EntryPoint entry,
         fail(engine.residual_projection.empty() ? Field::ResidualProjectionModelId
                                                 : Field::ResidualProjection,
              "--residual-projection and --residual-projection-model-id go together");
+    if (parsed.serve.lora_adapters.size() > kMaxLoraAdapters)
+        fail(Field::LoraAdapters,
+             "at most " + std::to_string(kMaxLoraAdapters) + " LoRA adapters are supported");
+    for (const auto& adapter : parsed.serve.lora_adapters) {
+        if (parsed.serve.model_id_override && adapter.model_id == *parsed.serve.model_id_override)
+            fail(Field::LoraAdapters,
+                 "LoRA adapter model ID must differ from the public model ID");
+        if (parsed.serve.residual_projection_model_id &&
+            adapter.model_id == *parsed.serve.residual_projection_model_id)
+            fail(Field::LoraAdapters,
+                 "LoRA adapter model ID must differ from --residual-projection-model-id");
+    }
     if (engine.artifact_path.empty())
         throw std::invalid_argument("model.path or a model artifact argument is required");
     if (applies_to(field_spec(Field::SpecBackend), entry)) {

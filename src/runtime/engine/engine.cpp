@@ -31,6 +31,7 @@ runtime::ResolvedRequestOptions resolve_request_options(const SamplingPreset& pr
     resolved.execution.allow_prefix_reuse      = options.execution.allow_prefix_reuse;
     resolved.execution.thinking                = options.execution.thinking;
     resolved.execution.residual_projection     = options.execution.residual_projection;
+    resolved.execution.lora_adapter            = options.execution.lora_adapter;
     resolved.stop                              = std::move(options.stop);
     resolved.output                            = options.output;
     resolved.constraint                        = options.constraint;

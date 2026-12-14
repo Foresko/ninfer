@@ -22,7 +22,19 @@ void RankProgramImpl::start(runtime::ExecutionRequest<ExecutionTypes>&& request)
     f.physical          = work_shape(f.request.work);
     const auto* forward = std::get_if<ForwardWork>(&f.request.work.operation);
     const auto* proposal = std::get_if<SpeculativeWork>(&f.request.work.operation);
-    if (graphs && (proposal || (forward && forward->kind == ForwardKind::Ordinary))) {
+    std::visit(
+        [&](const auto& work) {
+            using T = std::decay_t<decltype(work)>;
+            if constexpr (std::is_same_v<T, ForwardWork> || std::is_same_v<T, SpeculativeWork>)
+                f.rows = work.rows;
+            else if constexpr (std::is_same_v<T, ScoreWork>)
+                f.rows = {&work.row, 1};
+        },
+        f.request.work.operation);
+    f.lora_active =
+        std::ranges::any_of(f.rows, [](const WorkRow& row) { return row.lora_adapter != 0; });
+    f.active_graphs = f.lora_active ? lora_graphs.get() : graphs.get();
+    if (f.active_graphs && (proposal || (forward && forward->kind == ForwardKind::Ordinary))) {
         const auto& geometry = proposal ? proposal->speculative : forward->speculative;
         if (geometry) {
             // The frozen target can be wider than the largest row extent in this round.
@@ -35,15 +47,6 @@ void RankProgramImpl::start(runtime::ExecutionRequest<ExecutionTypes>&& request)
     }
     resources.select_batch(f.physical.rows);
     f.retirement = f.request.command;
-    std::visit(
-        [&](const auto& work) {
-            using T = std::decay_t<decltype(work)>;
-            if constexpr (std::is_same_v<T, ForwardWork> || std::is_same_v<T, SpeculativeWork>)
-                f.rows = work.rows;
-            else if constexpr (std::is_same_v<T, ScoreWork>)
-                f.rows = {&work.row, 1};
-        },
-        f.request.work.operation);
     if (forward && forward->kind == ForwardKind::Prefill && !forward->visual) {
         auto& packed = f.packed.emplace();
         packed.sample_columns.reserve(f.rows.size());
@@ -93,7 +96,7 @@ void RankProgramImpl::advance_compute() {
                     f.graph->launch_hook(slot);
                 else {
                     f.target_replay.slot = slot;
-                    (void)graphs->start_target(*f.graph_route, f.target_replay);
+                    (void)f.active_graphs->start_target(*f.graph_route, f.target_replay);
                 }
             };
             const bool consumed = ple_driver.consume(f.ple, f.run.get(), f.batch, launch);

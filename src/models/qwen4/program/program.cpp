@@ -40,6 +40,19 @@ RankProgramImpl::RankProgramImpl(const execution::Parameters& p, ExecutionPlan p
             shape.residual_projection, static_cast<std::uint32_t>(text.hidden),
             static_cast<std::uint32_t>(text.layers.size()), cuda.device()));
     }
+    if (!shape.lora_adapters.empty()) {
+        if (parallel) throw std::invalid_argument("LoRA adapters require one rank");
+        const auto& text = parameters.profile->config.text;
+        lora.emplace(
+            execution::load_lora_adapters(shape.lora_adapters, text, cuda.device()));
+        if (resources.experts) {
+            for (std::size_t layer = 0; layer < text.layers.size(); ++layer) {
+                if (lora->has_shared(layer))
+                    throw std::invalid_argument(
+                        "shared_expert LoRA is not supported with offloaded MoE experts");
+            }
+        }
+    }
 }
 
 RankProgramImpl::~RankProgramImpl() {
@@ -48,6 +61,7 @@ RankProgramImpl::~RankProgramImpl() {
     } catch (const std::logic_error&) { std::terminate(); } catch (...) {
     }
     graphs.reset();
+    lora_graphs.reset();
     for (auto& resident : bindings)
         if (resident) retire_vision(*resident);
 }

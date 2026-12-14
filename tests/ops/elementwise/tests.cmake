@@ -6,6 +6,7 @@ ninfer_add_op_test(ninfer_elementwise_test
           "${CMAKE_CURRENT_LIST_DIR}/silu_mul.cpp"
           "${CMAKE_CURRENT_LIST_DIR}/residual_add.cpp"
           "${CMAKE_CURRENT_LIST_DIR}/residual_projection.cpp"
+          "${CMAKE_CURRENT_LIST_DIR}/lora.cpp"
           "${CMAKE_CURRENT_LIST_DIR}/sum_contributions.cpp"
           "${CMAKE_CURRENT_LIST_DIR}/sigmoid_mul.cpp"
           "${CMAKE_CURRENT_LIST_DIR}/scalar.cpp"

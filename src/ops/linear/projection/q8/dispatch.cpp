@@ -37,6 +37,7 @@ constexpr std::array kShapes{
 #endif
     shape<Q8N1024K2048>(select_q8_n1024_k2048),
     shape<Q8N1024K5120>(select_q8_n1024_k5120),
+    shape<Q8N2048K512>(select_q8_n2048_k512),
     shape<Q8N2048K4096>(select_q8_n2048_k4096),
     shape<Q8N2048K4608>(select_q8_n2048_k4608),
     shape<Q8N2048K16384>(select_q8_n2048_k16384),

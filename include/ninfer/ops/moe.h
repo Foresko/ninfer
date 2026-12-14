@@ -282,4 +282,19 @@ void topk_softmax_swiglu_moe(const Tensor& x, const MoeProfile& profile, const M
                              MoeTokenValidity validity, MemoryArena& workspace,
                              CudaExecutionView execution, const MoeExecutionHints& hints = {});
 
+// Runs top-k-softmax routing, shared-expert scalar gate sigmoid(control[E]*x), and only the
+// routed experts (omitting shared-expert MLP). Publishes the shared-expert scalar gate into
+// `shared_coefficients` (contiguous FP32 [T], zero on inactive tokens).
+// When subset.kind == ExpertSubsetKind::None, skips routed weight access and routed kernels,
+// zeroing `destination` for MoeEpilogue::Write or leaving it untouched for AddResidual.
+[[nodiscard]] std::size_t
+topk_softmax_routed_moe_workspace_capacity_bytes(const MoeProfile& profile, ExpertSubsetKind subset,
+                                                 MoeEpilogue epilogue, std::int32_t min_tokens,
+                                                 std::int32_t max_tokens);
+void topk_softmax_routed_moe(const Tensor& x, const MoeProfile& profile, const Weight& control,
+                             const CudaSwiGLUExperts& routed, ExpertSubset subset,
+                             MoeEpilogue epilogue, Tensor& destination, Tensor& shared_coefficients,
+                             MoeTokenValidity validity, MemoryArena& workspace,
+                             CudaExecutionView execution, const MoeExecutionHints& hints = {});
+
 } // namespace ninfer::ops

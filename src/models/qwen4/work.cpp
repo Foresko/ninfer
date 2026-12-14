@@ -218,6 +218,10 @@ void WorkContract::validate(const Work& work, runtime::FrameKind kind) const {
             if (row.control_last_token.has_value() != control ||
                 (control && !row.rope_positions.empty()))
                 throw std::invalid_argument("Qwen4 control fields outside control work");
+            if (row.residual_projection > shape.residual_projections())
+                throw std::invalid_argument("Qwen4 work selects unavailable residual projection");
+            if (row.lora_adapter > shape.lora_adapter_count())
+                throw std::invalid_argument("Qwen4 work selects unavailable LoRA adapter");
             member(row.member, shape.max_concurrency);
             if (row.states.empty() || !row.main_table.valid() || row.main_table.pool_id != 0)
                 throw std::invalid_argument("Qwen4 work has invalid context selectors");
